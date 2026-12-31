@@ -16,7 +16,7 @@ func Connect(path string) *sqlx.DB {
 
 	_, err = db.Exec("PRAGMA foreign_keys = ON;")
 	if err != nil {
-		log.Fatalf("Failed to turn on foreign keys", err)
+		log.Fatalf("Failed to turn on foreign keys: %v", err)
 	}
 
 	return db

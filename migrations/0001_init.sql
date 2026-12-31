@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS exchange_rates (
 );
 
 -- transactions
-CREATE TABLE transactions (
+CREATE TABLE IF NOT EXISTS transactions (
     id UUID PRIMARY KEY,
     user_id UUID REFERENCES users(id) ON DELETE CASCADE,
     description TEXT,

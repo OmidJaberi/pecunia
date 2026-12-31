@@ -21,6 +21,12 @@ func main() {
 		log.Fatalf("read migration: %v", err)
 	}
 	db.Migrate(database, string(migration))
+	extra, err := os.ReadFile("migrations/0002_web.sql")
+	if err != nil {
+		log.Fatalf("read migration: %v", err)
+	}
+	db.Migrate(database, string(extra))
+	database.SetMaxOpenConns(1) // one SQLite writer; keeps foreign_keys on
 
 	// seed a few currencies (idempotent)
 	cRepo := db.NewCurrencyRepo(database)
@@ -31,7 +37,14 @@ func main() {
 	_ = cRepo.Insert(domain.Currency{Code: "grGOLD18", Name: "18k Gold Gram", Symbol: "g", Decimals: 3})
 
 	api := server.NewAPI(database)
-	httpAddr := ":8080"
+	if err := api.EnsureLocalUser(); err != nil {
+		log.Fatalf("create local user: %v", err)
+	}
+
+	httpAddr := "127.0.0.1:8080" // no login, so local only by default
+	if v := os.Getenv("PECUNIA_ADDR"); v != "" {
+		httpAddr = v
+	}
 	fmt.Println("starting pecunia api on", httpAddr)
 	log.Fatal(http.ListenAndServe(httpAddr, server.Routes(api)))
 }

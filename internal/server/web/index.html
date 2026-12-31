@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pecunia</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3f6f5,#101b1d);--ink:light-dark(#142b30,#dce9e7);--line:light-dark(#c5d3d1,#2c4145);--accent:light-dark(#0b6e69,#5cc5b8);--bad:light-dark(#a82f3d,#ff8d98)}
+body{margin:0 auto;max-width:46rem;padding:1.25rem;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+h1{font-size:1.1rem;margin:0}h2{font-size:1rem;margin:0}
+header,.head{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;justify-content:space-between}
+.left{font-size:clamp(1.9rem,8vw,3rem);font-weight:700;margin:1.5rem 0 0;color:var(--accent)}
+section{margin-top:2rem}.head{border-bottom:2px solid var(--ink);padding-bottom:.3rem}
+.row{display:flex;flex-wrap:wrap;gap:.4rem;padding:.4rem 0;border-bottom:1px solid var(--line);align-items:center}
+input,button,.btn{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:4px;padding:.3rem .5rem;cursor:pointer;text-decoration:none}
+input{cursor:text;min-width:0}.name{flex:3 1 10rem}.num{flex:2 1 8rem;text-align:right}.unit{width:6rem}
+:focus-visible{outline:2px solid var(--accent)}.bad{color:var(--bad);white-space:pre-line}
+</style>
+<header><h1>Pecunia</h1><div class="head">
+<label class="btn">Import JSON<input id="file" type="file" accept=".json" multiple hidden></label>
+<a class="btn" href="/api/export/vault.json">Export vault</a>
+<a class="btn" href="/api/export/exchange_rates.json">Export rates</a>
+</div></header>
+<p class="left" id="left"></p><div id="usd"></div>
+<p class="bad" id="msg" role="status"></p>
+<main id="main"></main>
+<datalist id="units"></datalist>
+<script>
+const titles={investment:'Investments',income:'Monthly income',loan:'Monthly installments',spending:'Monthly spending'};
+let data;
+const $=id=>document.getElementById(id);
+const fmt=(n,d=1)=>n==null?'unavailable':new Intl.NumberFormat('en-US',{maximumFractionDigits:d,roundingMode:'trunc'}).format(n);
+function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
+
+async function call(url,opts){
+  const r=await fetch(url,opts);
+  if(!r.ok)throw new Error((await r.text()).trim());
+  data=await r.json();render();
+}
+const json=body=>({headers:{'Content-Type':'application/json'},body});
+async function save(change){
+  const next=structuredClone({items:data.items,rates:data.rates});
+  change(next);
+  try{await call('/api/vault',{method:'PUT',...json(JSON.stringify(next))})}
+  catch(e){render();$('msg').textContent='Not saved. '+e.message}
+}
+function field(list,i,key,cls,label){
+  const num=key==='amount'||key==='rate';
+  const input=el('input',{className:cls,value:data[list][i]?.[key]??'',ariaLabel:label,placeholder:label,inputMode:num?'decimal':'text'});
+  if(key==='unit'||key==='from'||key==='to')input.setAttribute('list','units');
+  if(num){const [w,d]=input.value.split('.');input.value=w.replace(/\B(?=(\d{3})+$)/g,',')+(d?'.'+d:'')}
+  return input;
+}
+const clean=(k,v)=>k==='amount'||k==='rate'?v.replace(/[,\s]/g,''):v.trim();
+function row(list,i,keys){
+  const r=el('div',{className:'row'});
+  for(const [key,cls,label] of keys){
+    const f=field(list,i,key,cls,label);
+    f.onchange=()=>save(d=>d[list][i][key]=clean(key,f.value));
+    if(key==='rate')r.append('=');
+    if(key==='from')r.append('1');
+    r.append(f);
+  }
+  r.append(el('button',{textContent:'Delete',onclick:()=>confirm('Delete this row?')&&save(d=>d[list].splice(i,1))}));
+  return r;
+}
+function adder(list,keys,extra){
+  const fields=keys.map(([k,cls,label])=>[k,el('input',{className:cls,placeholder:label,ariaLabel:label})]);
+  const r=el('form',{className:'row'},...fields.map(f=>f[1]),el('button',{textContent:'Add'}));
+  r.onsubmit=e=>{e.preventDefault();save(d=>d[list].push({...extra,...Object.fromEntries(fields.map(([k,f])=>[k,clean(k,f.value)]))}))};
+  return r;
+}
+function section(title,total,rows){
+  return el('section',{},el('div',{className:'head'},el('h2',{textContent:title}),el('strong',{textContent:total})),...rows);
+}
+function render(){
+  $('msg').textContent=data.warnings.join('\n');
+  $('left').textContent=fmt(data.remains)+' Toman';
+  $('usd').textContent='Left each month, about '+fmt(data.remainsUSD,2)+' USD';
+  const itemKeys=[['name','name','Name'],['amount','num','Amount'],['unit','unit','Unit']];
+  const rateKeys=[['from','unit','Unit'],['rate','num','Rate'],['to','unit','Unit']];
+  $('main').replaceChildren(...Object.entries(titles).map(([type,title])=>
+    section(title,fmt(data.totals[type])+' Toman',[
+      ...data.items.flatMap((it,i)=>it.type===type?[row('items',i,itemKeys)]:[]),
+      adder('items',itemKeys,{type})])),
+    section('Exchange rates','',[...data.rates.map((_,i)=>row('rates',i,rateKeys)),adder('rates',rateKeys,{})]));
+  const units=new Set(['T','IRR','USD',...data.items.map(i=>i.unit),...data.rates.flatMap(r=>[r.from,r.to])]);
+  $('units').replaceChildren(...[...units].map(u=>el('option',{value:u})));
+}
+$('file').onchange=async e=>{
+  const files=[...e.target.files];e.target.value='';
+  if(!files.length||!confirm('Importing replaces the current list in each file’s category (items or rates). Continue?'))return;
+  for(const f of files){
+    try{await call('/api/import',{method:'POST',...json(await f.text())})}
+    catch(err){$('msg').textContent=f.name+' was not imported. '+err.message;break}
+  }
+};
+call('/api/vault').catch(e=>$('msg').textContent='Could not load. '+e.message);
+</script>
+</html>

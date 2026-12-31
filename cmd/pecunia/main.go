@@ -32,6 +32,10 @@ func main() {
 	// Test user
 	userID := uuid.New()
 
+	if err := db.NewUserRepo(database).Create(&domain.User{ID: userID, Name: "demo", CreatedAt: time.Now()}); err != nil {
+		panic(err)
+	}
+
 	// Seed exchange rates
 	rates.Upsert(domain.ExchangeRate{UserID: userID, From: "IRT", To: "IRR", Rate: decimal.NewFromInt(10)})
 	rates.Upsert(domain.ExchangeRate{UserID: userID, From: "USD", To: "IRR", Rate: decimal.NewFromInt(990000)})
